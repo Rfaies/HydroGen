@@ -1,4 +1,4 @@
-const PARAMETER_KEYS = ['temperature', 'pH', 'salinity', 'ammonia']
+const PARAMETER_KEYS = ['temperature', 'pH', 'tds']
 
 function validateMonitoringLimits(input) {
   if (input === undefined || input === null) return { value: undefined, errors: [] }
@@ -46,7 +46,7 @@ function validateMonitoringLimits(input) {
         if (limit.min >= limit.max) {
           errors.push({ field: `monitoringLimits.${key}`, message: 'minimum must be lower than maximum' })
         }
-        if ((key === 'salinity' || key === 'ammonia') && limit.min < 0) {
+        if (key === 'tds' && (limit.min < 0 || limit.max < 0)) {
           errors.push({ field: `monitoringLimits.${key}.min`, message: 'must be zero or greater' })
         }
         if (key === 'pH' && (limit.min < 0 || limit.max > 14)) {

@@ -11,6 +11,8 @@ import {
 } from 'recharts'
 import api from '../services/api'
 import SimulationPanel from '../components/SimulationPanel'
+import { WaterLevelCard, WaterLevelHistory } from '../components/WaterLevelStatus'
+import { readingTimestamp } from '../utils/waterLevel'
 import { getReferenceLabel, getReferenceStatus } from '../config/parameterReferences'
 
 const PAGE_LIMIT = 100
@@ -19,8 +21,7 @@ const EMPTY_READINGS = []
 const parameters = [
   { key: 'temperature', name: 'Temperature', unit: '°C' },
   { key: 'pH', name: 'pH', unit: '' },
-  { key: 'salinity', name: 'Salinity', unit: '' },
-  { key: 'ammonia', name: 'Ammonia', unit: 'mg/L', qualifier: 'TAN-N' }
+  { key: 'tds', name: 'TDS', unit: 'ppm' }
 ]
 
 function localDateValue(date) {
@@ -31,7 +32,7 @@ function localDateValue(date) {
 }
 
 function formatTimestamp(value) {
-  const date = new Date(value)
+  const date = new Date(readingTimestamp(value))
   if (!Number.isFinite(date.getTime())) return 'Timestamp unavailable'
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date)
 }
@@ -78,7 +79,7 @@ function MetricCard({ parameter, reading, readings }) {
           <h3>{parameter.name}</h3>
           {parameter.qualifier && <span className="metric-qualifier">{parameter.qualifier}</span>}
         </div>
-        <span className="metric-unit">{parameter.key === 'salinity' ? 'Unit unspecified' : parameter.unit || 'Unitless'}</span>
+        <span className="metric-unit">{parameter.unit || 'Unitless'}</span>
       </div>
       <p className="metric-value">
         {reading && typeof reading[parameter.key] === 'number'
@@ -100,15 +101,14 @@ function MetricCard({ parameter, reading, readings }) {
       <p className="reference-unconfigured">
         {getReferenceStatus(parameter.key, reading?.[parameter.key]) || getReferenceLabel(parameter.key)}
       </p>
-      {parameter.key === 'ammonia' && (
-        <p className="metric-caveat">TAN-N is not equivalent to un-ionized NH₃. The un-ionized fraction depends on pH and temperature; a reliable toxicity assessment is unavailable without appropriate speciation and reference data.</p>
-      )}
     </article>
   )
 }
 
 function formatChartTime(value) {
-  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(value)
+  const timestamp = readingTimestamp(value)
+  if (!Number.isFinite(timestamp)) return '—'
+  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(timestamp)
 }
 
 function ParameterChart({ parameter, data }) {
@@ -164,6 +164,7 @@ function ParameterChart({ parameter, data }) {
               dot={data.length < 2 ? { r: 3, fill: '#062F20' } : false}
               activeDot={{ r: 4, fill: '#062F20' }}
               connectNulls={false}
+              isAnimationActive={false}
             />
           </LineChart>
         </ResponsiveContainer>
@@ -238,15 +239,15 @@ function Dashboard() {
     }
   }, [directoryLoading, directoryError, waterBodies, selectedWaterBodyId, setSearchParams])
 
-  const dateRange = useMemo(() => getDateRange(preset, customFrom, customTo), [preset, customFrom, customTo])
+  const hasDateRange = preset !== 'custom' || Boolean(customFrom && customTo)
   const customRangeInvalid = preset === 'custom' && customFrom && customTo && customFrom > customTo
   const selectedWaterBody = waterBodies.find((body) => String(body._id) === String(selectedWaterBodyId))
   const latestKey = selectedWaterBodyId && selectedWaterBody && !directoryLoading && !directoryError
-    ? `${selectedWaterBodyId}|${dataSource}|${refreshVersion}`
+    ? `${selectedWaterBodyId}|${dataSource}`
     : ''
-  const queryKey = selectedWaterBodyId && selectedWaterBody && !directoryLoading && !directoryError && dateRange && !customRangeInvalid
-    ? `${selectedWaterBodyId}|${dateRange.from}|${dateRange.to}|${dataSource}|${refreshVersion}`
-    : ''
+  const queryKey = selectedWaterBodyId && selectedWaterBody && !directoryLoading && !directoryError && hasDateRange && !customRangeInvalid
+  ? `${selectedWaterBodyId}|${preset}|${preset === 'custom' ? customFrom : ''}|${preset === 'custom' ? customTo : ''}|${dataSource}`
+  : ''
 
   useEffect(() => {
     if (!latestKey) return undefined
@@ -276,7 +277,7 @@ function Dashboard() {
       })
 
     return () => controller.abort()
-  }, [latestKey, selectedWaterBodyId, dataSource])
+  }, [latestKey, selectedWaterBodyId, dataSource, refreshVersion])
 
   useEffect(() => {
     const refresh = () => {
@@ -287,7 +288,10 @@ function Dashboard() {
   }, [])
 
   useEffect(() => {
-    if (!queryKey || !dateRange) return undefined
+    if (!queryKey) return undefined
+    // Anchor relative ranges to each request, including simulation refreshes.
+    const dateRange = getDateRange(preset, customFrom, customTo)
+    if (!dateRange) return undefined
     const controller = new AbortController()
 
     async function loadReadings() {
@@ -326,7 +330,7 @@ function Dashboard() {
 
     loadReadings()
     return () => controller.abort()
-  }, [queryKey, selectedWaterBodyId, dateRange, dataSource])
+  }, [queryKey, selectedWaterBodyId, preset, customFrom, customTo, dataSource, refreshVersion])
 
   const assignedDevice = getSelectedDevice(devices, selectedWaterBodyId)
   const latestMatchesSelection = Boolean(latestKey && latestResult.key === latestKey)
@@ -336,10 +340,11 @@ function Dashboard() {
   const resultMatchesQuery = Boolean(queryKey && historyResult.key === queryKey)
   const readings = resultMatchesQuery ? historyResult.readings : EMPTY_READINGS
   const readingError = resultMatchesQuery ? historyResult.error : ''
-  const readingsLoading = Boolean(selectedWaterBodyId && selectedWaterBody && !directoryLoading && dateRange && !customRangeInvalid && !resultMatchesQuery)
-  const chartData = useMemo(() => [...readings]
-    .sort((first, second) => new Date(first.recordedAt) - new Date(second.recordedAt))
-    .map((reading) => ({ ...reading, timestamp: new Date(reading.recordedAt).getTime() })), [readings])
+  const readingsLoading = Boolean(selectedWaterBodyId && selectedWaterBody && !directoryLoading && hasDateRange && !customRangeInvalid && !resultMatchesQuery)
+  const chartData = useMemo(() => readings
+    .map(reading => ({ ...reading, timestamp: readingTimestamp(reading.recordedAt) }))
+    .filter(reading => Number.isFinite(reading.timestamp))
+    .sort((first, second) => first.timestamp - second.timestamp), [readings])
 
   function handleWaterBodyChange(event) {
     const id = event.target.value
@@ -408,6 +413,7 @@ function Dashboard() {
                 {parameters.map((parameter) => (
                   <MetricCard key={parameter.key} parameter={parameter} reading={latestReading} readings={chartData} />
                 ))}
+                <WaterLevelCard reading={latestReading} formatTimestamp={formatTimestamp} />
               </div>
             )}
           </section>
@@ -417,11 +423,11 @@ function Dashboard() {
               <div>
                 <p className="section-kicker">MEASURED HISTORY</p>
                 <h2 id="history-title">Readings over time</h2>
-                <p className="section-description">Charts show actual stored measurements. Missing values remain gaps.</p>
+                <p className="section-description">Charts show stored samples. Missing numerical values remain gaps; unavailable water level is shown as Unknown.</p>
               </div>
               <div className="range-control">
                 <label htmlFor="reading-source">Reading source</label>
-                <select id="reading-source" value={dataSource} onChange={(event) => setDataSource(event.target.value)}><option value="">All sources</option><option value="real">Device readings</option><option value="simulation">Simulation</option></select>
+                <select id="reading-source" value={dataSource} onChange={(event) => setDataSource(event.target.value)}><option value="real">Device readings</option><option value="simulation">Simulation</option></select>
                 <label htmlFor="date-range">Date range</label>
                 <select id="date-range" value={preset} onChange={(event) => setPreset(event.target.value)}>
                   <option value="24h">Last 24 hours</option>
@@ -441,7 +447,7 @@ function Dashboard() {
 
             {readingError && <p className="inline-error" role="alert">{readingError}</p>}
             {readingsLoading && <p className="inline-state">Loading measured history…</p>}
-            {!readingsLoading && !readingError && !customRangeInvalid && dateRange && readings.length === 0 && (
+            {!readingsLoading && !readingError && !customRangeInvalid && hasDateRange && readings.length === 0 && (
               <div className="empty-panel"><h3>No readings in this date range</h3><p>Try a wider range or check that the Glob device has submitted sensor data.</p></div>
             )}
             {!readingsLoading && !readingError && readings.length > 0 && (
@@ -449,11 +455,12 @@ function Dashboard() {
                 <p className="reading-count">{historyResult.total.toLocaleString()} stored readings in this range</p>
                 <div className="chart-grid">
                   {parameters.map((parameter) => <ParameterChart key={parameter.key} parameter={parameter} data={chartData} />)}
+                  <WaterLevelHistory data={chartData} formatTimestamp={formatTimestamp} formatChartTime={formatChartTime} />
                 </div>
               </>
             )}
           </section>
-          <SimulationPanel waterBodyId={selectedWaterBodyId} />
+          <SimulationPanel key={selectedWaterBodyId} waterBodyId={selectedWaterBodyId} />
         </>
       )}
     </section>

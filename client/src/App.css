@@ -227,3 +227,23 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .about-grid { grid-template-columns: 1fr; }
   .chart-plot { height: 210px; }
 }
+
+/* Categorical float-switch status, separate from numerical sensor charts. */
+.water-level-normal { color: var(--sidebar); }
+.water-level-low { color: #b42318; }
+.water-level-unknown { color: var(--muted); }
+.water-level-note { margin: 8px 0 0; font-size: 11px; line-height: 1.5; }
+.water-level-sample-note { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
+.water-level-counts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 7px 0 0; padding-top: 10px; border-top: 1px solid var(--line); }
+.water-level-counts div { display: grid; gap: 4px; }
+.water-level-counts dt { font-size: 10px; font-weight: 600; }
+.water-level-counts dd { margin: 0; color: var(--ink); font-size: 12px; font-weight: 600; }
+
+/* Categorical alert details and history navigation */
+.alert-identity { min-width: 0; max-width: 100%; }
+.alert-row .alert-session { overflow-wrap: anywhere; }
+.alert-row dl { min-width: 0; }
+.alert-state.alert-water-active { background: #fce8e6; color: #b42318; }
+.alert-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.alert-pagination p { margin: 0; color: var(--muted); font-size: 13px; }
+.alert-pagination > div { display: flex; gap: 8px; }

@@ -13,14 +13,20 @@ async function listSimulations(req, res) {
 }
 
 async function createSimulation(req, res) {
-  const { waterBodyId, scenario, intervalMs = 5000, sampleCount = 20, seedValues = {} } = req.body || {}
+  const { waterBodyId, scenario, intervalMs = 5000, sampleCount = 20, seedValues = {}, waterLevelMode = 'unknown' } = req.body || {}
   if (typeof waterBodyId !== 'string' || !/^[a-f\d]{24}$/i.test(waterBodyId)) return res.status(400).json({ success: false, message: 'A valid waterBodyId is required' })
+  if (!simulationService.WATER_LEVEL_MODES.includes(waterLevelMode)) return res.status(400).json({ success: false, message: 'Invalid water level simulation mode' })
   if (!scenarios.includes(scenario)) return res.status(400).json({ success: false, message: 'Invalid simulation scenario' })
   if (!Number.isInteger(intervalMs) || intervalMs < 1000 || intervalMs > 3600000) return res.status(400).json({ success: false, message: 'intervalMs must be between 1000 and 3600000' })
   if (!Number.isInteger(sampleCount) || sampleCount < 1 || sampleCount > 500) return res.status(400).json({ success: false, message: 'sampleCount must be between 1 and 500' })
-  if (!seedValues || typeof seedValues !== 'object' || Array.isArray(seedValues) || Object.keys(seedValues).some((key) => !['temperature', 'pH', 'salinity', 'ammonia'].includes(key) || typeof seedValues[key] !== 'number' || !Number.isFinite(seedValues[key]))) return res.status(400).json({ success: false, message: 'seedValues must contain only finite sensor values' })
+  if (!seedValues || typeof seedValues !== 'object' || Array.isArray(seedValues) ||
+    Object.keys(seedValues).some((key) => !['temperature', 'pH', 'tds'].includes(key) ||
+      typeof seedValues[key] !== 'number' || !Number.isFinite(seedValues[key]) ||
+      (key === 'tds' && seedValues[key] < 0))) {
+    return res.status(400).json({ success: false, message: 'seedValues must contain only finite sensor values; TDS must be zero or greater' })
+  }
   try {
-    const result = await simulationService.startSimulation({ userId: req.userId, waterBodyId, scenario, intervalMs, sampleCount, seedValues })
+    const result = await simulationService.startSimulation({ userId: req.userId, waterBodyId, scenario, intervalMs, sampleCount, seedValues, waterLevelMode })
     if (result.status) return res.status(result.status).json({ success: false, message: result.message })
   return res.status(201).json({ success: true, session: result.session })
   } catch {

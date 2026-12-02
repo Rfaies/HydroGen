@@ -3,7 +3,12 @@ const Reading = require('../models/Reading')
 
 const OBJECT_ID_PATTERN = /^[a-f\d]{24}$/i
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/i
-const READING_FIELDS = 'deviceId waterBodyId ammonia temperature salinity pH recordedAt dataSource simulationSessionId'
+const WATER_LEVEL_VALUES = new Set(['normal', 'low', 'unknown'])
+const READING_FIELDS = 'deviceId waterBodyId temperature tds pH waterLevel recordedAt dataSource simulationSessionId'
+
+function normalizeWaterLevel(value) {
+  return typeof value === 'string' && WATER_LEVEL_VALUES.has(value) ? value : 'unknown'
+}
 
 function parseIsoDate(value) {
   if (typeof value !== 'string' || !ISO_DATE_PATTERN.test(value)) return null
@@ -23,7 +28,7 @@ function parseIsoDate(value) {
 }
 
 async function getReadings(req, res) {
-  const { waterBodyId, from, to, page: pageValue, limit: limitValue, dataSource } = req.query
+  const { waterBodyId, from, to, page: pageValue, limit: limitValue, dataSource = 'real' } = req.query
   if (dataSource !== undefined && !['real', 'simulation'].includes(dataSource)) {
     return res.status(400).json({ success: false, message: 'dataSource must be real or simulation' })
   }
@@ -116,6 +121,7 @@ async function getReadings(req, res) {
       success: true,
       readings: readings.map((reading) => ({
         ...reading,
+        waterLevel: normalizeWaterLevel(reading.waterLevel),
         dataSource: reading.dataSource || 'real',
         simulationSessionId: reading.simulationSessionId || null
       })),

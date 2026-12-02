@@ -3,7 +3,7 @@ const mongoose = require('mongoose')
 const alertEvaluationStateSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   waterBodyId: { type: mongoose.Schema.Types.ObjectId, ref: 'WaterBody', required: true },
-  parameter: { type: String, enum: ['ammonia', 'temperature', 'salinity', 'pH'], required: true },
+  parameter: { type: String, enum: ['temperature', 'tds', 'pH', 'waterLevel'], required: true },
   dataSource: { type: String, enum: ['real', 'simulation'], required: true },
   simulationSessionId: { type: mongoose.Schema.Types.ObjectId, ref: 'SimulationSession', default: null },
   lastEvaluatedAt: { type: Date, default: null },

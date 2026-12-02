@@ -6,8 +6,7 @@ const initialForm = { name: '', location: '', waterType: 'Pond' }
 const parameterFields = [
   { key: 'temperature', label: 'Temperature', unit: '°C' },
   { key: 'pH', label: 'pH', unit: '' },
-  { key: 'salinity', label: 'Salinity', unit: 'sensor unit' },
-  { key: 'ammonia', label: 'Ammonia (TAN-N)', unit: 'mg/L' }
+  { key: 'tds', label: 'TDS', unit: 'ppm' }
 ]
 
 function emptyLimits() {
@@ -132,7 +131,7 @@ function RegisterWaterBody() {
           <fieldset className="limits-fieldset">
             <legend>User-configured monitoring limits</legend>
             <p className="form-help">Limits are configured by you. HydroGen does not apply default environmental thresholds.</p>
-            <p className="form-help">Changes to limits are applied to active alerts when the next valid reading arrives. TAN-N is not un-ionized NH₃; the salinity unit is not established by the sensor contract.</p>
+            <p className="form-help">Changes to limits are applied to active alerts when the next valid reading arrives.</p>
             {parameterFields.map(({ key, label, unit }) => (
               <div className="limit-row" key={key}>
                 <label className="limit-enable"><input type="checkbox" checked={monitoringLimits[key].enabled} onChange={(event) => handleLimitChange(key, 'enabled', event.target.checked)} />{label}{unit ? ` (${unit})` : ''}</label>

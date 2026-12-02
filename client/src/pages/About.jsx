@@ -28,8 +28,7 @@ function About() {
           <ul>
             <li><span>Temperature</span><span>°C</span></li>
             <li><span>pH</span><span>Unitless measurement</span></li>
-            <li><span>Salinity</span><span>Output unit not confirmed</span></li>
-            <li><span>Ammonia</span><span>TAN-N, mg/L</span></li>
+            <li><span>Total Dissolved Solids (TDS)</span><span>ppm</span></li>
           </ul>
         </article>
 

@@ -16,18 +16,12 @@ const readingSchema = new mongoose.Schema(
       index: true
     },
 
-    ammonia: {
-      type: Number,
-      min: 0,
-      required: true
-    },
-
     temperature: {
       type: Number,
       required: true
     },
 
-    salinity: {
+    tds: {
       type: Number,
       min: 0,
       required: true
@@ -38,6 +32,13 @@ const readingSchema = new mongoose.Schema(
       min: 0,
       max: 14,
       required: true
+    },
+
+    // normal: at or above the float threshold; low: below it; unknown: unavailable.
+    waterLevel: {
+      type: String,
+      enum: ['normal', 'low', 'unknown'],
+      default: 'unknown'
     },
 
     recordedAt: {

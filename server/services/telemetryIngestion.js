@@ -5,7 +5,8 @@ const AlertEvaluationState = require('../models/AlertEvaluationState')
 const WaterBody = require('../models/WaterBody')
 const { PARAMETER_KEYS } = require('./monitoringLimits')
 
-const sensorFields = ['temperature', 'pH', 'salinity', 'ammonia']
+const sensorFields = ['temperature', 'pH', 'tds']
+const waterLevelValues = new Set(['normal', 'low', 'unknown'])
 
 function validateTelemetry(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
@@ -18,7 +19,7 @@ function validateTelemetry(body) {
       errors.push({ field, message: 'must be a finite number' })
     }
   }
-  for (const field of ['ammonia', 'salinity']) {
+  for (const field of ['tds']) {
     if (typeof body[field] === 'number' && Number.isFinite(body[field]) && body[field] < 0) {
       errors.push({ field, message: 'must be zero or greater' })
     }
@@ -26,7 +27,16 @@ function validateTelemetry(body) {
   if (typeof body.pH === 'number' && Number.isFinite(body.pH) && (body.pH < 0 || body.pH > 14)) {
     errors.push({ field: 'pH', message: 'must be between 0 and 14' })
   }
-  return { errors }
+
+  let waterLevel = 'unknown'
+  if (Object.prototype.hasOwnProperty.call(body, 'waterLevel')) {
+    if (typeof body.waterLevel !== 'string' || !waterLevelValues.has(body.waterLevel)) {
+      errors.push({ field: 'waterLevel', message: 'must be one of normal, low, or unknown' })
+    } else {
+      waterLevel = body.waterLevel
+    }
+  }
+  return { errors, waterLevel }
 }
 
 function withSession(query, session) {
@@ -205,20 +215,72 @@ async function evaluateParameter(reading, context, parameter, session) {
   await state.save(session ? { session } : undefined)
 }
 
+// Categorical switch alerts share the transaction and state reservation, but
+// never consult numerical monitoring configuration or its version.
+async function evaluateWaterLevel(reading, context, session) {
+  const scope = scopeFor(context, 'waterLevel')
+  const state = await reserveEvaluation(scope, reading.recordedAt, session)
+  if (!state || reading.waterLevel === 'unknown') return
+
+  const activeAlert = await withSession(Alert.findOne({
+    ...scope, status: 'active', violationDirection: 'low_water'
+  }), session)
+  const options = session ? { session } : {}
+  if (reading.waterLevel === 'normal') {
+    if (activeAlert) {
+      await Alert.updateOne(
+        { ...scope, _id: activeAlert._id, status: 'active' },
+        { $set: { status: 'resolved', resolvedAt: reading.recordedAt, resolutionReason: 'water_level_normal' } },
+        options
+      )
+    }
+    if (state.activeAlertId) {
+      state.activeAlertId = null
+      await state.save(session ? { session } : undefined)
+    }
+    return
+  }
+
+  if (reading.waterLevel !== 'low') return
+  if (activeAlert) {
+    await Alert.updateOne(
+      { ...scope, _id: activeAlert._id, status: 'active' },
+      { $set: { deviceId: reading.deviceId, observedState: 'low', lastObservedAt: reading.recordedAt } },
+      options
+    )
+    state.activeAlertId = activeAlert._id
+  } else {
+    const alert = new Alert({
+      ...scope,
+      deviceId: reading.deviceId,
+      observedState: 'low',
+      violationDirection: 'low_water',
+      triggeredAt: reading.recordedAt,
+      lastObservedAt: reading.recordedAt,
+      status: 'active',
+      message: 'Water level is below the float switch threshold'
+    })
+    await alert.save(session ? { session } : undefined)
+    state.activeAlertId = alert._id
+  }
+  await state.save(session ? { session } : undefined)
+}
+
 async function evaluateAlerts(reading, context, session) {
   for (const parameter of PARAMETER_KEYS) {
     await evaluateParameter(reading, context, parameter, session)
   }
+  await evaluateWaterLevel(reading, context, session)
 }
 
-async function persistAndEvaluate(body, context, recordedAt, session) {
+async function persistAndEvaluate(body, context, recordedAt, session, waterLevel) {
   const document = {
     deviceId: context.device.deviceId,
     waterBodyId: context.waterBody._id,
     temperature: body.temperature,
     pH: body.pH,
-    salinity: body.salinity,
-    ammonia: body.ammonia,
+    tds: body.tds,
+    waterLevel,
     recordedAt,
     dataSource: context.dataSource,
     simulationSessionId: context.simulationSessionId || null,
@@ -232,15 +294,17 @@ async function persistAndEvaluate(body, context, recordedAt, session) {
   return reading
 }
 
-async function executeAtomic(body, context, recordedAt) {
-  if (mongoose.connection.readyState !== 1) return persistAndEvaluate(body, context, recordedAt, null)
+async function executeAtomic(body, context, recordedAt, waterLevel) {
+  if (mongoose.connection.readyState !== 1) {
+    return persistAndEvaluate(body, context, recordedAt, null, waterLevel)
+  }
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const session = await mongoose.startSession()
     try {
       let reading
       await session.withTransaction(async () => {
-        reading = await persistAndEvaluate(body, context, recordedAt, session)
+        reading = await persistAndEvaluate(body, context, recordedAt, session, waterLevel)
       })
       return reading
     } catch (error) {
@@ -276,7 +340,7 @@ async function ingestTelemetry({ body, device, dataSource = 'real', simulationSe
 
   const recordedAt = new Date()
   try {
-    const reading = await executeAtomic(body, context, recordedAt)
+    const reading = await executeAtomic(body, context, recordedAt, validation.waterLevel)
     return { ok: true, reading }
   } catch (error) {
     console.error('Sensor telemetry persistence or alert evaluation failed')

@@ -2,12 +2,12 @@ const mongoose = require('mongoose')
 const Alert = require('../models/Alert')
 const WaterBody = require('../models/WaterBody')
 
-const PARAMETERS = ['temperature', 'pH', 'salinity', 'ammonia']
+const PARAMETERS = ['temperature', 'pH', 'tds', 'waterLevel']
 const STATUSES = ['active', 'resolved']
 const SOURCES = ['real', 'simulation']
 
 async function getAlerts(req, res) {
-  const { status, waterBodyId, parameter, dataSource } = req.query
+  const { status, waterBodyId, parameter, dataSource = 'real'} = req.query
   const page = req.query.page === undefined ? 1 : Number(req.query.page)
   const limit = req.query.limit === undefined ? 20 : Number(req.query.limit)
   if (!Number.isSafeInteger(page) || page < 1 || (req.query.page && !/^\d+$/.test(req.query.page))) {
@@ -16,9 +16,10 @@ async function getAlerts(req, res) {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || (req.query.limit && !/^\d+$/.test(req.query.limit))) {
     return res.status(400).json({ success: false, message: 'limit must be between 1 and 100' })
   }
+  if (!Number.isSafeInteger((page - 1) * limit)) return res.status(400).json({ success: false, message: 'page is too large' })
   if (status && !STATUSES.includes(status)) return res.status(400).json({ success: false, message: 'Invalid alert status' })
   if (parameter && !PARAMETERS.includes(parameter)) return res.status(400).json({ success: false, message: 'Invalid parameter' })
-  if (dataSource && !SOURCES.includes(dataSource)) return res.status(400).json({ success: false, message: 'Invalid data source' })
+  if (!SOURCES.includes(dataSource)) return res.status(400).json({ success: false, message: 'Invalid data source' })
   if (waterBodyId && !mongoose.isValidObjectId(waterBodyId)) {
     return res.status(400).json({ success: false, message: 'Invalid waterBodyId' })
   }
@@ -35,7 +36,7 @@ async function getAlerts(req, res) {
       $or: [{ userId: req.userId }, { userId: { $exists: false } }]
     }
     if (status) filter.status = status
-    if (parameter) filter.parameter = parameter
+    filter.parameter = parameter || { $in: PARAMETERS }
     if (dataSource === 'simulation') filter.dataSource = 'simulation'
     if (dataSource === 'real') {
       filter.$and = [{ $or: [{ dataSource: 'real' }, { dataSource: { $exists: false } }] }]
@@ -44,7 +45,7 @@ async function getAlerts(req, res) {
     const [alerts, total] = await Promise.all([
       Alert.find(filter)
         .populate('waterBodyId', 'name location')
-        .sort({ triggeredAt: -1, createdAt: -1 })
+        .sort({ triggeredAt: -1, createdAt: -1, _id: -1 })
         .skip((page - 1) * limit)
         .limit(limit)
         .lean(),
@@ -53,8 +54,10 @@ async function getAlerts(req, res) {
 
     const normalized = alerts.map((alert) => ({
       ...alert,
-      observedValue: alert.observedValue ?? alert.value,
-      thresholdSnapshot: alert.thresholdSnapshot || { min: null, max: alert.threshold ?? null },
+      ...(alert.parameter === 'waterLevel' ? {} : {
+        observedValue: alert.observedValue ?? alert.value,
+        thresholdSnapshot: alert.thresholdSnapshot || { min: null, max: alert.threshold ?? null }
+      }),
       violationDirection: alert.violationDirection || 'unknown',
       triggeredAt: alert.triggeredAt || alert.createdAt,
       lastObservedAt: alert.lastObservedAt || alert.updatedAt || alert.createdAt,
